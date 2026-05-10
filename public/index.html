@@ -1,0 +1,1540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Market Whisperer · Adaptive DCA Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@1,6..72,400;1,6..72,500&family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* ═══════════════════════════════════════════════════════
+     DESIGN TOKENS — straight from the brand book §03
+     ═══════════════════════════════════════════════════════ */
+  :root {
+    --ink: #0B0D12;
+    --ink-panel: #13161D;
+    --ink-panel-2: #181B24;
+    --paper: #ECEBE4;
+    --paper-dim: #9B9D9A;
+    --paper-faint: #585B5E;
+    --hairline: #1F232C;
+    --hairline-2: #262A35;
+
+    --signal: #5CF5D2;
+    --signal-glow: rgba(92, 245, 210, 0.18);
+    --signal-soft: rgba(92, 245, 210, 0.08);
+    --amber: #F0B96B;
+    --amber-soft: rgba(240, 185, 107, 0.1);
+    --coral: #EF6B5A;
+    --coral-soft: rgba(239, 107, 90, 0.1);
+    --violet: #A48CFF;
+    --violet-soft: rgba(164, 140, 255, 0.1);
+
+    --display: 'Newsreader', Georgia, 'Times New Roman', serif;
+    --ui: 'Inter Tight', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --mono: 'JetBrains Mono', 'SF Mono', Monaco, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    background: var(--ink);
+    color: var(--paper);
+    font-family: var(--ui);
+    font-size: 13px;
+    line-height: 1.5;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-image:
+      linear-gradient(rgba(255,255,255,0.018) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.018) 1px, transparent 1px);
+    background-size: 80px 80px;
+  }
+
+  a { color: var(--signal); text-decoration: none; }
+  button { font-family: inherit; cursor: pointer; }
+
+  /* ─── Logo (5 candlesticks, signal bar in middle) ─── */
+  .logo {
+    display: inline-flex;
+    align-items: end;
+    gap: 4px;
+    height: 24px;
+  }
+  .logo-bar {
+    width: 4px;
+    background: var(--signal);
+    border-radius: 1px;
+  }
+  .logo-bar:nth-child(1) { height: 14px; }
+  .logo-bar:nth-child(2) { height: 8px; }
+  .logo-bar:nth-child(3) { height: 22px; }
+  .logo-bar:nth-child(4) { height: 8px; }
+  .logo-bar:nth-child(5) { height: 14px; }
+
+  /* ─── Top nav ─── */
+  .topnav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 32px;
+    border-bottom: 1px solid var(--hairline);
+    background: var(--ink);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-text { line-height: 1.1; }
+  .brand-name {
+    font-family: var(--ui);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+  .brand-tag {
+    font-family: var(--ui);
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    color: var(--paper-faint);
+    margin-top: 3px;
+  }
+  .nav-pages {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .nav-link {
+    background: transparent;
+    border: none;
+    color: var(--paper-dim);
+    font-family: var(--ui);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 8px 14px;
+    border-radius: 4px;
+    transition: color 0.15s, background 0.15s;
+  }
+  .nav-link:hover { color: var(--paper); }
+  .nav-link.active {
+    color: var(--paper);
+    background: var(--ink-panel);
+  }
+  .nav-meta {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+  }
+  .nav-meta-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    line-height: 1.2;
+  }
+  .nav-meta-label {
+    font-family: var(--ui);
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+    color: var(--paper-faint);
+  }
+  .nav-meta-value {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--paper);
+    margin-top: 2px;
+  }
+
+  /* ─── Main layout ─── */
+  .main {
+    padding: 24px 32px 64px;
+    max-width: 1500px;
+    margin: 0 auto;
+  }
+  .page { display: none; }
+  .page.active { display: block; }
+
+  /* ─── Section header (the numbered signature) ─── */
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    padding: 10px 16px 9px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .section-num {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--paper-faint);
+    letter-spacing: 0.1em;
+  }
+  .section-title {
+    font-family: var(--ui);
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--paper-dim);
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    flex: 1;
+  }
+  .section-meta {
+    font-family: var(--ui);
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--paper-faint);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* ─── Status dots ─── */
+  .dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--signal);
+    flex-shrink: 0;
+  }
+  .dot.amber { background: var(--amber); }
+  .dot.coral { background: var(--coral); }
+  .dot.violet { background: var(--violet); }
+  .dot.live { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; box-shadow: 0 0 0 0 var(--signal-glow); }
+    50% { opacity: 0.6; }
+  }
+
+  /* ─── Panel ─── */
+  .panel {
+    background: var(--ink-panel);
+    border: 1px solid var(--hairline);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .panel-body { padding: 18px; }
+
+  /* ─── Pipeline strip ─── */
+  .pipeline-strip {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    background: var(--ink-panel);
+    border: 1px solid var(--hairline);
+    border-radius: 4px;
+    margin-bottom: 16px;
+    overflow: hidden;
+  }
+  .pipe-cell {
+    padding: 14px 18px;
+    border-right: 1px solid var(--hairline);
+    position: relative;
+    transition: background 0.2s;
+  }
+  .pipe-cell:last-child { border-right: none; }
+  .pipe-cell.active { background: var(--ink-panel-2); }
+  .pipe-cell.active::before {
+    content: '';
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 1px;
+    background: var(--signal);
+    box-shadow: 0 0 8px var(--signal);
+  }
+  .pipe-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .pipe-num {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--paper-faint);
+    letter-spacing: 0.08em;
+  }
+  .pipe-name {
+    font-family: var(--ui);
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--paper-dim);
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+  }
+  .pipe-value {
+    font-family: var(--ui);
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--paper);
+    letter-spacing: -0.015em;
+  }
+
+  /* ─── Dashboard grid ─── */
+  .dash-grid {
+    display: grid;
+    grid-template-columns: 320px 1fr 360px;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+  .dash-grid-bottom {
+    display: grid;
+    grid-template-columns: 1fr 360px;
+    gap: 16px;
+  }
+  @media (max-width: 1100px) {
+    .dash-grid, .dash-grid-bottom { grid-template-columns: 1fr; }
+  }
+
+  /* ─── Score ring (centerpiece) ─── */
+  .score-panel { display: flex; flex-direction: column; }
+  .score-vis {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 32px 20px;
+    position: relative;
+  }
+  .score-ring-wrap {
+    position: relative;
+    width: 220px;
+    height: 220px;
+  }
+  .score-ring-wrap svg { transform: rotate(-90deg); }
+  .score-ring-bg { stroke: var(--hairline-2); }
+  .score-ring-fg {
+    transition: stroke-dashoffset 0.8s cubic-bezier(0.4, 0, 0.2, 1), stroke 0.4s;
+    filter: drop-shadow(0 0 6px var(--signal-glow));
+  }
+  .score-text {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .score-label {
+    font-family: var(--ui);
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--paper-faint);
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+  .score-num {
+    font-family: var(--ui);
+    font-size: 64px;
+    font-weight: 500;
+    color: var(--paper);
+    line-height: 1;
+    letter-spacing: -0.04em;
+    margin-bottom: 6px;
+  }
+  .score-dir {
+    font-family: var(--ui);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .score-dir.bullish { color: var(--signal); }
+  .score-dir.neutral, .score-dir.cautious { color: var(--amber); }
+  .score-dir.bearish { color: var(--coral); }
+
+  .score-mapping {
+    border-top: 1px solid var(--hairline);
+    padding: 14px 18px;
+  }
+  .score-mapping-title {
+    font-family: var(--ui);
+    font-size: 9px;
+    font-weight: 600;
+    color: var(--paper-faint);
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .score-row {
+    display: grid;
+    grid-template-columns: 56px 1fr auto;
+    gap: 12px;
+    align-items: center;
+    padding: 5px 0;
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .score-row .range { color: var(--paper-dim); }
+  .score-row .label-cell {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--ui);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+  .score-row .multi { color: var(--paper); font-family: var(--mono); }
+
+  /* ─── Markets list ─── */
+  .market-row {
+    display: grid;
+    grid-template-columns: 36px 1fr 70px 70px;
+    gap: 14px;
+    align-items: center;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .market-row:last-child { border-bottom: none; }
+  .market-tag {
+    font-family: var(--ui);
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--paper-faint);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+  .market-q {
+    font-family: var(--ui);
+    font-size: 13px;
+    color: var(--paper);
+    font-weight: 400;
+    line-height: 1.4;
+  }
+  .market-q-bar {
+    margin-top: 6px;
+    height: 2px;
+    background: var(--hairline);
+    border-radius: 1px;
+    overflow: hidden;
+    position: relative;
+  }
+  .market-q-bar::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; bottom: 0;
+    width: var(--prob, 0%);
+    background: var(--signal);
+    border-radius: 1px;
+    transition: width 0.5s;
+  }
+  .market-q-bar.bear::before { background: var(--coral); }
+  .market-yes {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--paper);
+    text-align: right;
+  }
+  .market-shift {
+    font-family: var(--mono);
+    font-size: 11px;
+    text-align: right;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .market-shift.up { color: var(--signal); }
+  .market-shift.down { color: var(--coral); }
+  .market-shift.flat { color: var(--paper-faint); }
+
+  /* ─── Market cards (Degen Up/Down + standard binary) ─── */
+  .market-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    padding: 14px;
+  }
+  .market-grid-page {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 12px;
+    padding: 16px;
+  }
+  /* On narrower viewports the middle dashboard column is tight — stack cards */
+  @media (max-width: 1380px) {
+    .market-grid:not(.market-grid-page) { grid-template-columns: 1fr; }
+  }
+
+  .market-card {
+    background: var(--ink-panel-2);
+    border: 1px solid var(--hairline-2);
+    border-radius: 6px;
+    padding: 14px 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transition: border-color 0.15s, transform 0.05s;
+  }
+  .market-card.is-live {
+    border-color: rgba(92, 245, 210, 0.18);
+  }
+  .market-card:hover {
+    border-color: var(--paper-faint);
+  }
+
+  .market-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .market-card-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px;
+    line-height: 1.25;
+  }
+  .market-card-asset {
+    font-family: var(--ui);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--paper);
+  }
+  .market-card-direction {
+    font-family: var(--ui);
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--paper-dim);
+  }
+  .market-card-tf {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--amber);
+    background: var(--amber-soft);
+    padding: 2px 6px;
+    border-radius: 3px;
+    margin-left: 2px;
+  }
+  .card-live {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--ui);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--coral);
+    flex-shrink: 0;
+  }
+  .card-live-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--coral);
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+
+  .market-card-prices {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .market-card-price {
+    border: 1px solid var(--hairline-2);
+    border-radius: 4px;
+    padding: 10px 12px;
+    background: var(--ink);
+    transition: background 0.15s, border-color 0.15s;
+    cursor: default;
+  }
+  .market-card-price.up {
+    border-color: rgba(92, 245, 210, 0.22);
+    background: linear-gradient(180deg, rgba(92, 245, 210, 0.06), transparent);
+  }
+  .market-card-price.up:hover {
+    background: linear-gradient(180deg, rgba(92, 245, 210, 0.12), transparent);
+    border-color: var(--signal);
+  }
+  .market-card-price.down {
+    border-color: rgba(239, 107, 90, 0.22);
+    background: linear-gradient(180deg, rgba(239, 107, 90, 0.06), transparent);
+  }
+  .market-card-price.down:hover {
+    background: linear-gradient(180deg, rgba(239, 107, 90, 0.12), transparent);
+    border-color: var(--coral);
+  }
+  .card-price-label {
+    font-family: var(--ui);
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    color: var(--paper-faint);
+    margin-bottom: 4px;
+  }
+  .market-card-price.up .card-price-label { color: rgba(92, 245, 210, 0.7); }
+  .market-card-price.down .card-price-label { color: rgba(239, 107, 90, 0.7); }
+  .card-price-value {
+    font-family: var(--mono);
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .market-card-price.up .card-price-value { color: var(--signal); }
+  .market-card-price.down .card-price-value { color: var(--coral); }
+
+  .market-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--paper-faint);
+  }
+  .card-vol {
+    font-family: var(--ui);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    color: var(--paper-faint);
+  }
+
+  /* Standard kind — show question + bar */
+  .market-card.kind-standard {
+    gap: 10px;
+  }
+  .market-card.kind-standard .market-q-text {
+    font-family: var(--ui);
+    font-size: 13px;
+    color: var(--paper);
+    font-weight: 400;
+    line-height: 1.4;
+  }
+  .market-card.kind-standard .market-q-bar {
+    height: 3px;
+    background: var(--hairline);
+    border-radius: 2px;
+    overflow: hidden;
+    position: relative;
+  }
+  .market-card.kind-standard .market-q-bar::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: var(--prob, 0%);
+    background: var(--signal);
+    border-radius: 2px;
+    transition: width 0.5s;
+  }
+  .market-card.kind-standard .market-q-bar.bear::before { background: var(--coral); }
+  .market-yes-inline {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--paper);
+  }
+
+  /* ─── Price feed ─── */
+  .price-row {
+    display: grid;
+    grid-template-columns: 40px 1fr auto;
+    gap: 12px;
+    align-items: center;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .price-row:last-child { border-bottom: none; }
+  .price-sym {
+    font-family: var(--ui);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+  }
+  .price-spark { height: 24px; }
+  .price-spark svg { width: 100%; height: 100%; display: block; }
+  .price-val {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--paper);
+    text-align: right;
+  }
+  .price-source {
+    padding: 12px 18px;
+    border-top: 1px solid var(--hairline);
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--ui);
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--paper-faint);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+
+  /* ─── AI reasoning card ─── */
+  .ai-card {
+    background: linear-gradient(180deg, rgba(164, 140, 255, 0.04), transparent);
+    border: 1px solid var(--hairline-2);
+    margin: 16px;
+    padding: 18px 20px;
+    border-radius: 4px;
+  }
+  .ai-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .ai-tag {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--ui);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--violet);
+  }
+  .ai-cycle {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--paper-faint);
+  }
+  .ai-stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    margin-bottom: 18px;
+  }
+  .ai-stat {
+    padding-right: 16px;
+    border-right: 1px solid var(--hairline-2);
+  }
+  .ai-stat:last-child { border-right: none; }
+  .ai-stat-label {
+    font-family: var(--ui);
+    font-size: 9px;
+    font-weight: 600;
+    color: var(--paper-faint);
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+  .ai-stat-value {
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 500;
+    color: var(--paper);
+    letter-spacing: -0.01em;
+  }
+  .ai-reasoning {
+    font-family: var(--display);
+    font-style: italic;
+    font-size: 16px;
+    line-height: 1.55;
+    color: var(--paper);
+  }
+  .ai-reasoning::before { content: '\201C'; }
+  .ai-reasoning::after { content: '\201D'; }
+
+  /* ─── Order rows ─── */
+  .order-row {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--hairline);
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+    align-items: start;
+  }
+  .order-row:last-child { border-bottom: none; }
+  .order-time {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--paper-faint);
+    margin-bottom: 4px;
+  }
+  .order-line {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--paper);
+  }
+  .order-line .at { color: var(--paper-dim); }
+  .order-bracket {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--paper-faint);
+    margin-top: 4px;
+  }
+  .order-bracket .tp { color: var(--signal); }
+  .order-bracket .sl { color: var(--coral); }
+  .order-id {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--paper-faint);
+    margin-left: 8px;
+  }
+  .order-status {
+    font-family: var(--ui);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-top: 2px;
+    white-space: nowrap;
+  }
+  .order-status.open { color: var(--signal); }
+  .order-status.tp-hit { color: var(--signal); }
+  .order-status.sl-hit { color: var(--coral); }
+
+  /* ─── Logs ─── */
+  .log-list {
+    overflow-y: auto;
+    padding: 4px 0;
+  }
+  .log-row {
+    display: grid;
+    grid-template-columns: 70px 70px 1fr;
+    gap: 12px;
+    align-items: baseline;
+    padding: 6px 18px;
+    font-family: var(--mono);
+    font-size: 11px;
+    border-bottom: 1px solid rgba(255,255,255,0.025);
+  }
+  .log-row:last-child { border-bottom: none; }
+  .log-time { color: var(--paper-faint); }
+  .log-tag {
+    font-family: var(--ui);
+    font-weight: 700;
+    font-size: 9px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+  }
+  .log-tag.INFO { color: var(--paper-dim); }
+  .log-tag.OK, .log-tag.SIGNAL, .log-tag.TRADE { color: var(--signal); }
+  .log-tag.WARN, .log-tag.FALLBACK { color: var(--amber); }
+  .log-tag.ERR { color: var(--coral); }
+  .log-tag.AI { color: var(--violet); }
+  .log-tag.CYCLE { color: var(--paper-dim); }
+  .log-msg {
+    color: var(--paper);
+    word-break: break-word;
+    line-height: 1.5;
+  }
+
+  /* ─── Empty / utility ─── */
+  .empty {
+    padding: 40px 24px;
+    text-align: center;
+    font-family: var(--display);
+    font-style: italic;
+    font-size: 15px;
+    color: var(--paper-faint);
+  }
+
+  /* ─── Forms ─── */
+  label.field-label {
+    display: block;
+    font-family: var(--ui);
+    font-size: 9px;
+    font-weight: 600;
+    color: var(--paper-faint);
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+  .form-row { margin-bottom: 16px; }
+  input[type="text"], input[type="number"], input[type="password"], select {
+    width: 100%;
+    background: var(--ink);
+    border: 1px solid var(--hairline-2);
+    color: var(--paper);
+    padding: 10px 14px;
+    border-radius: 3px;
+    font-family: var(--mono);
+    font-size: 13px;
+    transition: border-color 0.15s;
+  }
+  input:focus, select:focus {
+    outline: none;
+    border-color: var(--signal);
+  }
+  .checkbox {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--ui);
+    font-size: 12px;
+    color: var(--paper-dim);
+    cursor: pointer;
+  }
+  .checkbox input { width: auto; }
+
+  .btn {
+    background: var(--signal);
+    color: var(--ink);
+    border: none;
+    padding: 11px 18px;
+    border-radius: 3px;
+    font-family: var(--ui);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    transition: filter 0.15s, transform 0.05s;
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .btn:active { transform: translateY(1px); }
+  .btn-ghost {
+    background: transparent;
+    color: var(--paper-dim);
+    border: 1px solid var(--hairline-2);
+  }
+  .btn-ghost:hover { color: var(--paper); border-color: var(--paper-dim); }
+  .btn-danger { background: var(--coral); color: var(--ink); }
+  .btn-row { display: flex; gap: 8px; }
+
+  /* ─── Net pill ─── */
+  .net-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    border-radius: 3px;
+    font-family: var(--ui);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+    background: var(--ink-panel-2);
+    border: 1px solid var(--hairline-2);
+    color: var(--paper-dim);
+  }
+  .net-pill.devnet { color: var(--signal); }
+  .net-pill.devnet .dot { background: var(--signal); }
+  .net-pill.mainnet { color: var(--coral); border-color: var(--coral-soft); }
+  .net-pill.mainnet .dot { background: var(--coral); }
+
+  .badge-key {
+    font-family: var(--ui);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border-radius: 2px;
+  }
+  .badge-key.set { color: var(--signal); background: var(--signal-soft); }
+  .badge-key.unset { color: var(--coral); background: var(--coral-soft); }
+
+  /* ─── Tables ─── */
+  table.brand-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .brand-table th {
+    font-family: var(--ui);
+    font-size: 9px;
+    font-weight: 600;
+    color: var(--paper-faint);
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    text-align: left;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .brand-table td {
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--hairline);
+    color: var(--paper-dim);
+  }
+  .brand-table tr:last-child td { border-bottom: none; }
+
+  pre.brand-pre {
+    background: var(--ink);
+    border: 1px solid var(--hairline);
+    border-radius: 3px;
+    padding: 16px 18px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--paper);
+    overflow-x: auto;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  /* ─── Modal ─── */
+  .modal-bg {
+    position: fixed;
+    inset: 0;
+    background: rgba(11, 13, 18, 0.85);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+  }
+  .modal-bg.show { display: flex; }
+  .modal {
+    background: var(--ink-panel);
+    border: 1px solid var(--coral-soft);
+    border-radius: 4px;
+    padding: 32px;
+    max-width: 480px;
+    width: 90%;
+  }
+  .modal-title {
+    font-family: var(--display);
+    font-style: italic;
+    font-size: 28px;
+    color: var(--coral);
+    margin-bottom: 16px;
+    letter-spacing: -0.01em;
+  }
+  .modal-body {
+    font-family: var(--ui);
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--paper-dim);
+    margin-bottom: 24px;
+  }
+
+  /* ─── Utility ─── */
+  .mt-2 { margin-top: 8px; }
+  .mt-3 { margin-top: 12px; }
+  .mt-4 { margin-top: 16px; }
+  .mb-3 { margin-bottom: 12px; }
+  .mb-4 { margin-bottom: 16px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .text-mono { font-family: var(--mono); }
+  .text-display { font-family: var(--display); font-style: italic; }
+  .text-signal { color: var(--signal); }
+  .text-amber { color: var(--amber); }
+  .text-coral { color: var(--coral); }
+  .text-violet { color: var(--violet); }
+  .text-dim { color: var(--paper-dim); }
+  .text-faint { color: var(--paper-faint); }
+
+  @media (max-width: 720px) {
+    .topnav { padding: 14px 16px; }
+    .main { padding: 16px; }
+    .pipeline-strip { grid-template-columns: repeat(2, 1fr); }
+    .pipe-cell { border-right: none; border-bottom: 1px solid var(--hairline); }
+    .ai-stats { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .nav-meta-item { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ═══ TOP NAV ═══ -->
+<nav class="topnav">
+  <div class="brand">
+    <div class="logo">
+      <div class="logo-bar"></div>
+      <div class="logo-bar"></div>
+      <div class="logo-bar"></div>
+      <div class="logo-bar"></div>
+      <div class="logo-bar"></div>
+    </div>
+    <div class="brand-text">
+      <div class="brand-name">Market Whisperer</div>
+      <div class="brand-tag">Adaptive · DCA · Agent</div>
+    </div>
+  </div>
+
+  <div class="nav-pages" id="nav-pages">
+    <button class="nav-link active" data-page="dashboard">Dashboard</button>
+    <button class="nav-link" data-page="signal-log">Signal Log</button>
+    <button class="nav-link" data-page="ai-reasoning">AI Reasoning</button>
+    <button class="nav-link" data-page="markets">Markets</button>
+    <button class="nav-link" data-page="orders">Orders</button>
+    <button class="nav-link" data-page="schedule">Schedule</button>
+    <button class="nav-link" data-page="wallet">Wallet</button>
+    <button class="nav-link" data-page="keys">Keys</button>
+  </div>
+
+  <div class="nav-meta">
+    <div class="nav-meta-item">
+      <div class="nav-meta-label">Next Cycle</div>
+      <div class="nav-meta-value" id="next-cycle">—</div>
+    </div>
+    <span class="net-pill devnet" id="net-pill">
+      <span class="dot"></span>
+      <span id="net-label">DEVNET</span>
+    </span>
+    <span class="nav-meta-value text-dim" id="wallet-short" style="font-size: 11px;">—</span>
+  </div>
+</nav>
+
+<main class="main">
+
+<!-- ═══ DASHBOARD ═══ -->
+<section class="page active" id="page-dashboard">
+  <div class="pipeline-strip">
+    <div class="pipe-cell" id="pipe-cell-1">
+      <div class="pipe-head"><span class="pipe-num">01</span><span class="dot"></span><span class="pipe-name">Markets</span></div>
+      <div class="pipe-value" id="pipe-1">— polled</div>
+    </div>
+    <div class="pipe-cell" id="pipe-cell-2">
+      <div class="pipe-head"><span class="pipe-num">02</span><span class="dot"></span><span class="pipe-name">Token</span></div>
+      <div class="pipe-value" id="pipe-2">SOL</div>
+    </div>
+    <div class="pipe-cell active" id="pipe-cell-3">
+      <div class="pipe-head"><span class="pipe-num">03</span><span class="dot violet"></span><span class="pipe-name">Claude</span></div>
+      <div class="pipe-value" id="pipe-3">score · multi · TP/SL</div>
+    </div>
+    <div class="pipe-cell" id="pipe-cell-4">
+      <div class="pipe-head"><span class="pipe-num">04</span><span class="dot"></span><span class="pipe-name">Schedule</span></div>
+      <div class="pipe-value" id="pipe-4">—</div>
+    </div>
+    <div class="pipe-cell" id="pipe-cell-5">
+      <div class="pipe-head"><span class="pipe-num">05</span><span class="dot"></span><span class="pipe-name">OCO</span></div>
+      <div class="pipe-value" id="pipe-5">+9.6% / −6.4%</div>
+    </div>
+    <div class="pipe-cell" id="pipe-cell-6">
+      <div class="pipe-head"><span class="pipe-num">06</span><span class="dot"></span><span class="pipe-name">Swap</span></div>
+      <div class="pipe-value" id="pipe-6">Jupiter v2 · MEV-safe</div>
+    </div>
+  </div>
+
+  <div class="dash-grid">
+    <!-- Score panel -->
+    <div class="panel score-panel">
+      <div class="section-head">
+        <span class="section-num">01</span>
+        <span class="section-title">Composite Signal</span>
+        <span class="section-meta">Δ 15m</span>
+      </div>
+      <div class="score-vis">
+        <div class="score-ring-wrap">
+          <svg width="220" height="220" viewBox="0 0 220 220">
+            <circle class="score-ring-bg" cx="110" cy="110" r="92" fill="none" stroke-width="2"/>
+            <circle id="score-ring-fg" class="score-ring-fg" cx="110" cy="110" r="92"
+                    fill="none" stroke="var(--signal)" stroke-width="2.5"
+                    stroke-linecap="round" stroke-dasharray="578" stroke-dashoffset="578"/>
+          </svg>
+          <div class="score-text">
+            <div class="score-label">Signal Score</div>
+            <div class="score-num" id="score-num">—</div>
+            <div class="score-dir bullish" id="score-dir"><span class="dot"></span><span id="score-dir-text">—</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="score-mapping">
+        <div class="score-mapping-title">Score → Action</div>
+        <div class="score-row"><span class="range">0–29</span><span class="label-cell"><span class="dot coral"></span>Paused</span><span class="multi">0×</span></div>
+        <div class="score-row"><span class="range">30–49</span><span class="label-cell"><span class="dot amber"></span>Cautious</span><span class="multi">0.5–0.8×</span></div>
+        <div class="score-row"><span class="range">50–69</span><span class="label-cell"><span class="dot amber"></span>Neutral</span><span class="multi">1.0–1.3×</span></div>
+        <div class="score-row"><span class="range">70–100</span><span class="label-cell"><span class="dot"></span>Bullish</span><span class="multi">1.4–2.0×</span></div>
+      </div>
+    </div>
+
+    <!-- Markets -->
+    <div class="panel">
+      <div class="section-head">
+        <span class="section-num">02</span>
+        <span class="section-title">Prediction Markets</span>
+        <span class="section-meta" id="markets-meta"><span class="dot live"></span> Live · 0 polled</span>
+      </div>
+      <div id="markets-list"><div class="empty">awaiting first cycle…</div></div>
+    </div>
+
+    <!-- Price feed -->
+    <div class="panel">
+      <div class="section-head">
+        <span class="section-num">03</span>
+        <span class="section-title">Price Feed</span>
+        <span class="section-meta">Refresh 30s</span>
+      </div>
+      <div>
+        <div class="price-row">
+          <div class="price-sym">SOL</div>
+          <div class="price-spark"><svg id="spark-sol" viewBox="0 0 100 24" preserveAspectRatio="none"></svg></div>
+          <div class="price-val" id="px-sol">—</div>
+        </div>
+        <div class="price-row">
+          <div class="price-sym">BTC</div>
+          <div class="price-spark"><svg id="spark-btc" viewBox="0 0 100 24" preserveAspectRatio="none"></svg></div>
+          <div class="price-val" id="px-btc">—</div>
+        </div>
+        <div class="price-row">
+          <div class="price-sym">ETH</div>
+          <div class="price-spark"><svg id="spark-eth" viewBox="0 0 100 24" preserveAspectRatio="none"></svg></div>
+          <div class="price-val" id="px-eth">—</div>
+        </div>
+        <div class="price-row">
+          <div class="price-sym">JUP</div>
+          <div class="price-spark"><svg id="spark-jup" viewBox="0 0 100 24" preserveAspectRatio="none"></svg></div>
+          <div class="price-val" id="px-jup">—</div>
+        </div>
+      </div>
+      <div class="price-source">
+        <span>Source</span>
+        <span id="price-source">—</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="dash-grid-bottom">
+    <div class="panel">
+      <div class="section-head">
+        <span class="section-num">04</span>
+        <span class="section-title">AI Reasoning</span>
+        <span class="section-meta" id="ai-model-meta">Claude Sonnet-4-6</span>
+      </div>
+      <div class="ai-card">
+        <div class="ai-card-head">
+          <div class="ai-tag"><span class="dot violet live"></span> <span id="ai-source-label">Claude · sonnet-4-6</span></div>
+          <div class="ai-cycle"><span id="ai-cycle-num">cycle #—</span> · <span id="ai-cycle-time">— ms</span></div>
+        </div>
+        <div class="ai-stats">
+          <div class="ai-stat"><div class="ai-stat-label">Score</div><div class="ai-stat-value" id="ai-score">—</div></div>
+          <div class="ai-stat"><div class="ai-stat-label">Dir</div><div class="ai-stat-value" id="ai-dir">—</div></div>
+          <div class="ai-stat"><div class="ai-stat-label">Conf</div><div class="ai-stat-value" id="ai-conf">—</div></div>
+          <div class="ai-stat"><div class="ai-stat-label">Multi</div><div class="ai-stat-value" id="ai-multi">—</div></div>
+        </div>
+        <div class="ai-reasoning" id="ai-reasoning">awaiting first cycle</div>
+      </div>
+      <div class="section-head" style="border-top: 1px solid var(--hairline); border-bottom: none;">
+        <span class="section-num">04a</span>
+        <span class="section-title">Signal Log</span>
+        <span class="section-meta">last events</span>
+      </div>
+      <div class="log-list" id="dash-log" style="max-height: 200px;">
+        <div class="empty" style="padding: 20px;">no events yet</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="section-head">
+        <span class="section-num">05</span>
+        <span class="section-title">Recent Orders</span>
+        <span class="section-meta">OCO Bracketed</span>
+      </div>
+      <div id="dash-orders"><div class="empty">no orders yet</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ SIGNAL LOG ═══ -->
+<section class="page" id="page-signal-log">
+  <div class="panel">
+    <div class="section-head">
+      <span class="section-num">01</span>
+      <span class="section-title">Signal Log · Full History</span>
+      <span class="section-meta"><span class="dot live"></span> Live · 5s refresh</span>
+    </div>
+    <div class="log-list" id="full-log" style="max-height: 75vh;">
+      <div class="empty">no events yet</div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ AI REASONING ═══ -->
+<section class="page" id="page-ai-reasoning">
+  <div class="panel mb-4">
+    <div class="section-head">
+      <span class="section-num">01</span>
+      <span class="section-title">Cycle Detail</span>
+      <span class="section-meta" id="ai-detail-cycle">cycle #—</span>
+    </div>
+    <div class="ai-card">
+      <div class="ai-stats">
+        <div class="ai-stat"><div class="ai-stat-label">Score</div><div class="ai-stat-value" id="aid-score">—</div></div>
+        <div class="ai-stat"><div class="ai-stat-label">Direction</div><div class="ai-stat-value" id="aid-dir">—</div></div>
+        <div class="ai-stat"><div class="ai-stat-label">Confidence</div><div class="ai-stat-value" id="aid-conf">—</div></div>
+        <div class="ai-stat"><div class="ai-stat-label">Multiplier</div><div class="ai-stat-value" id="aid-multi">—</div></div>
+      </div>
+      <div class="ai-reasoning" id="aid-reasoning">awaiting first cycle</div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="panel">
+      <div class="section-head">
+        <span class="section-num">02</span>
+        <span class="section-title">Input · Prompt Context</span>
+        <span class="section-meta">snapshot</span>
+      </div>
+      <div class="panel-body"><pre class="brand-pre" id="aid-input">—</pre></div>
+    </div>
+    <div class="panel">
+      <div class="section-head">
+        <span class="section-num">03</span>
+        <span class="section-title">Output · Structured JSON</span>
+        <span class="section-meta">claude response</span>
+      </div>
+      <div class="panel-body"><pre class="brand-pre" id="aid-output">—</pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ MARKETS ═══ -->
+<section class="page" id="page-markets">
+  <div class="panel mb-4">
+    <div class="section-head">
+      <span class="section-num">01</span>
+      <span class="section-title">Token Health</span>
+      <span class="section-meta" id="token-symbol-meta">SOL</span>
+    </div>
+    <div id="token-content" class="panel-body">
+      <div class="empty">awaiting data…</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="section-head">
+      <span class="section-num">02</span>
+      <span class="section-title">All Polled Markets</span>
+      <span class="section-meta" id="markets-page-meta"><span class="dot live"></span> Live</span>
+    </div>
+    <div id="markets-full"><div class="empty">awaiting first cycle…</div></div>
+  </div>
+</section>
+
+<!-- ═══ ORDERS ═══ -->
+<section class="page" id="page-orders">
+  <div class="grid-2 mb-4">
+    <div class="panel">
+      <div class="section-head">
+        <span class="section-num">01</span>
+        <span class="section-title">New Order</span>
+        <span class="section-meta" id="order-net-label">DEVNET</span>
+      </div>
+      <div class="panel-body">
+        <div class="form-row">
+          <label class="field-label">Order Type</label>
+          <select id="ord-type">
+            <option value="market">Market Buy</option>
+            <option value="limit">Limit Buy</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label class="field-label">Amount (USDC)</label>
+          <input type="number" id="ord-amount" value="35" min="1" step="0.01">
+        </div>
+        <div class="form-row" id="ord-limit-row" style="display: none;">
+          <label class="field-label">Limit Price</label>
+          <input type="number" id="ord-limit-price" step="0.01">
+        </div>
+        <div class="form-row">
+          <label class="checkbox">
+            <input type="checkbox" id="ord-oco" checked>
+            <span>Attach OCO bracket (+9.6% / −6.4%)</span>
+          </label>
+        </div>
+        <button class="btn" onclick="App.placeOrder()" style="width: 100%;">Place Order</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="section-head">
+        <span class="section-num">02</span>
+        <span class="section-title">Order Summary</span>
+        <span class="section-meta">preview</span>
+      </div>
+      <div class="panel-body" id="ord-summary">
+        <div class="empty" style="padding: 20px;">configure your order</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="section-head">
+      <span class="section-num">03</span>
+      <span class="section-title">All Orders</span>
+      <span class="section-meta">OCO Bracketed</span>
+    </div>
+    <div id="orders-full"><div class="empty">no orders yet</div></div>
+  </div>
+</section>
+
+<!-- ═══ SCHEDULE ═══ -->
+<section class="page" id="page-schedule">
+  <div class="grid-3 mb-4">
+    <div class="panel">
+      <div class="section-head"><span class="section-num">01</span><span class="section-title">Mode</span><span class="section-meta">live</span></div>
+      <div class="panel-body">
+        <div class="text-display" style="font-size: 36px; line-height: 1.05; color: var(--paper);" id="sch-mode">—</div>
+        <div class="text-faint mt-2" id="sch-mode-sub" style="font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase;">based on signal</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="section-head"><span class="section-num">02</span><span class="section-title">Next Buy In</span><span class="section-meta">approx</span></div>
+      <div class="panel-body">
+        <div class="text-mono" style="font-size: 36px; color: var(--paper);" id="sch-countdown">—</div>
+        <div class="text-faint mt-2" style="font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase;" id="sch-cad">every — h</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="section-head"><span class="section-num">03</span><span class="section-title">Current Multi</span><span class="section-meta">score-driven</span></div>
+      <div class="panel-body">
+        <div class="text-mono" style="font-size: 36px; color: var(--paper);" id="sch-multi">—</div>
+        <div class="text-faint mt-2" style="font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase;" id="sch-amount">$— per buy</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="section-head"><span class="section-num">04</span><span class="section-title">Schedule Logic</span><span class="section-meta">reference</span></div>
+    <table class="brand-table">
+      <thead><tr><th>Score</th><th>Direction</th><th>Multiplier</th><th>Buy Amount</th></tr></thead>
+      <tbody>
+        <tr><td>0–29</td><td><span class="text-coral">Bearish</span></td><td>0×</td><td>$0 (paused)</td></tr>
+        <tr><td>30–49</td><td><span class="text-amber">Cautious</span></td><td>0.5–0.8×</td><td id="row-caut">—</td></tr>
+        <tr><td>50–69</td><td><span class="text-amber">Neutral</span></td><td>1.0–1.3×</td><td id="row-neut">—</td></tr>
+        <tr><td>70–100</td><td><span class="text-signal">Bullish</span></td><td>1.4–2.0×</td><td id="row-bull">—</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ═══ WALLET ═══ -->
+<section class="page" id="page-wallet">
+  <div class="grid-3 mb-4">
+    <div class="panel">
+      <div class="section-head"><span class="section-num">01</span><span class="section-title">Detected</span><span class="section-meta">browser</span></div>
+      <div class="panel-body">
+        <div class="text-display" style="font-size: 32px;" id="wal-detected">—</div>
+        <div class="text-faint mt-2" style="font-size: 11px;" id="wal-list">scanning…</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="section-head"><span class="section-num">02</span><span class="section-title">SOL Balance</span><span class="section-meta">native</span></div>
+      <div class="panel-body">
+        <div class="text-mono" style="font-size: 32px;" id="wal-sol">—</div>
+        <div class="text-faint mt-2" style="font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase;">solana</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="section-head"><span class="section-num">03</span><span class="section-title">USDC Balance</span><span class="section-meta">for DCA</span></div>
+      <div class="panel-body">
+        <div class="text-mono" style="font-size: 32px;" id="wal-usdc">—</div>
+        <div class="text-faint mt-2" style="font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase;">stablecoin</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="section-head">
+      <span class="section-num">04</span>
+      <span class="section-title">Connection</span>
+      <span class="section-meta"><button class="btn" id="connect-wallet-btn" onclick="App.connectWallet()" style="padding: 6px 12px; font-size: 9px;">Connect Wallet</button></span>
+    </div>
+    <div class="panel-body" id="wal-status">
+      <div class="text-display" style="font-size: 18px; color: var(--paper-dim);">no wallet connected. click connect.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ KEYS ═══ -->
+<section class="page" id="page-keys">
+  <div class="panel mb-4">
+    <div class="section-head"><span class="section-num">00</span><span class="section-title">Security Notice</span><span class="section-meta">read first</span></div>
+    <div class="panel-body">
+      <div class="text-display" style="font-size: 22px; line-height: 1.4; color: var(--paper); margin-bottom: 12px;">
+        Keys live in <span class="text-signal">sessionStorage</span> only. Cleared on tab close.
+      </div>
+      <p class="text-dim" style="line-height: 1.7; font-size: 13px;">
+        They are never written to disk, never sent to any server other than their respective providers. Never paste keys here on a shared computer. For the backend agent, configure keys in <span class="text-mono text-signal">.env</span> instead.
+      </p>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="panel">
+      <div class="section-head">
+        <span class="section-num">01</span>
+        <span class="section-title">Jupiter API</span>
+        <span class="section-meta"><span class="badge-key unset" id="jup-key-status">Not Set</span></span>
+      </div>
+      <div class="panel-body">
+        <p class="text-dim mb-3" style="font-size: 12px;">Get one at <a href="https://portal.jup.ag/" target="_blank" rel="noopener">portal.jup.ag</a></p>
+        <div class="form-row">
+          <input type="password" id="jup-key-input" placeholder="paste key">
+        </div>
+        <div class="btn-row">
+          <button class="btn" onclick="App.saveKey('jupiter')">Save</button>
+          <button class="btn btn-ghost" onclick="App.clearKey('jupiter')">Clear</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="section-head">
+        <span class="section-num">02</span>
+        <span class="section-title">Anthropic API</span>
+        <span class="section-meta"><span class="badge-key unset" id="ant-key-status">Not Set</span></span>
+      </div>
+      <div class="panel-body">
+        <p class="text-dim mb-3" style="font-size: 12px;">Get one at <a href="https://console.anthropic.com/" target="_blank" rel="noopener">console.anthropic.com</a></p>
+        <div class="form-row">
+          <input type="password" id="ant-key-input" placeholder="paste key">
+        </div>
+        <div class="btn-row">
+          <button class="btn" onclick="App.saveKey('anthropic')">Save</button>
+          <button class="btn btn-ghost" onclick="App.clearKey('anthropic')">Clear</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel mt-4">
+    <div class="section-head"><span class="section-num">03</span><span class="section-title">Active Configuration</span><span class="section-meta">from .env</span></div>
+    <table class="brand-table" id="param-table">
+      <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+      <tbody id="param-tbody"><tr><td colspan="2" class="empty">loading…</td></tr></tbody>
+    </table>
+  </div>
+</section>
+
+</main>
+
+<div class="modal-bg" id="mainnet-modal">
+  <div class="modal">
+    <div class="modal-title">Switch to mainnet?</div>
+    <div class="modal-body">
+      Real funds will be at risk. Every order will execute on Solana mainnet using your connected wallet. You can switch back to devnet at any time.
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-danger" onclick="App.confirmMainnet(true)">I understand · switch</button>
+      <button class="btn btn-ghost" onclick="App.confirmMainnet(false)">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+{
+  "name": "market-whisperer",
+  "version": "1.0.0",
+  "description": "Prediction-market-driven adaptive DCA agent with AI scoring and OCO bracket protection on Solana",
+  "type": "module",
+  "main": "start.js",
+  "scripts": {
+    "start": "node start.js",
+    "agent": "node index.js",
+    "proxy": "node proxy.js",
+    "dashboard": "npx http-server public -p 8080 -c-1",
+    "dev": "node start.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "solana",
+    "jupiter",
+    "dca",
+    "prediction-markets",
+    "claude",
+    "ai-trading",
+    "oco"
+  ],
+  "author": "Market Whisperer",
+  "license": "MIT",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.30.1"
+  },
+  "devDependencies": {
+    "http-server": "^14.1.1"
+  }
+}
